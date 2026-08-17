@@ -109,12 +109,14 @@ def verify_task(config_path: str, policy_ref: str) -> None:
     Exit 2 = bad manifest / unknown task; exit 4 = a candidate copy diverged from the pin.
     """
 
-    from cybernetics.behavior_ci.runner import BehaviorCiRunner, _load_json
-    from cybernetics.behavior_ci.schemas import ConfigError, ContractError, PolicyManifest
+    from cybernetics.behavior_ci.runner import BehaviorCiRunner
+    from cybernetics.behavior_ci.schemas import ConfigError, ContractError
 
     try:
         runner = BehaviorCiRunner.from_config(config_path)
-        manifest = PolicyManifest.from_dict(_load_json(runner._resolve(policy_ref)))
+        # load_manifest also enforces display_filename == the on-disk basename
+        # (spoofing guard), matching the run path.
+        manifest = runner.load_manifest(policy_ref)
         if not manifest.is_v2:
             click.echo(
                 f"policy {policy_ref} is not a v2 pinned-task manifest "

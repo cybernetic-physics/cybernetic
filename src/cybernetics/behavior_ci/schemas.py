@@ -48,9 +48,11 @@ POLICY_V2_ALLOWED_KEYS = frozenset(
     }
 )
 
-# Recognized policy backends. Only ``real-vla`` claims a real learned policy; the
-# rest must report ``policy_backend_real_vla = false`` in provenance.
-POLICY_BACKENDS = ("scripted-vla-shim", "gr00t-adapter-stub", "real-vla")
+# Recognized policy backends. Only ``real-vla`` claims a real VLA; the rest must report
+# ``policy_backend_real_vla = false`` in provenance. ``learned-mlp`` is a real learned
+# policy (trained weights, decoded and executed), but it is NOT a VLA — its provenance
+# line honestly reads "policy backend: learned-mlp (real VLA: false)".
+POLICY_BACKENDS = ("scripted-vla-shim", "gr00t-adapter-stub", "learned-mlp", "real-vla")
 
 # Recognized simulator adapters.
 SIMULATOR_ADAPTERS = ("fixture", "isaac-session")
