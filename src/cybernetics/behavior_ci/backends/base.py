@@ -44,6 +44,10 @@ def select_backend(manifest: PolicyManifest) -> PolicyBackend:
             "demo ships the scripted controller; wire RealVlaBackend (CYB-68) to "
             "run a learned VLA/GR00T checkpoint."
         )
+    if manifest.backend == "learned-mlp":
+        from .learned import LearnedMlpBackend
+
+        return LearnedMlpBackend()
     # scripted-vla-shim and gr00t-adapter-stub both resolve to the scripted backend.
     from .scripted import ScriptedPolicyBackend
 

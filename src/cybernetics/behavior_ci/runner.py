@@ -65,7 +65,7 @@ class BehaviorCiRunner:
         keep_session: bool = False,
     ) -> BehaviorCiResult:
         cfg = self.config
-        manifest = PolicyManifest.from_dict(_load_json(self._resolve(policy_ref)))
+        manifest = self.load_manifest(policy_ref)
 
         # Pinned-task path (v2 manifest): the eval, scenario geometry, action contract,
         # grader and saved-scene env_id all come from the SDK-shipped Task Pack -- NOT from
@@ -197,6 +197,22 @@ class BehaviorCiRunner:
         return result
 
     # -- internals --------------------------------------------------------- #
+
+    def load_manifest(self, policy_ref: str) -> PolicyManifest:
+        """Load + validate a policy manifest from disk (used by both run and verify-task).
+
+        Enforces ``display_filename`` == the actual on-disk basename, so a manifest cannot
+        masquerade in reports/comments as a different policy file than the one graded
+        (spoofing guard).
+        """
+        path = self._resolve(policy_ref)
+        manifest = PolicyManifest.from_dict(_load_json(path))
+        if manifest.display_filename != path.name:
+            raise ConfigError(
+                f"manifest display_filename '{manifest.display_filename}' does not match "
+                f"policy file '{path.name}' (spoofing guard)"
+            )
+        return manifest
 
     def _load_task(self, task_id: str) -> Task:
         """Resolve a v2 task id from the SDK pack ('packaged') or this repo ('repo')."""

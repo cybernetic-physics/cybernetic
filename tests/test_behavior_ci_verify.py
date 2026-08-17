@@ -48,30 +48,43 @@ def _v2(extra=None):
     return d
 
 
-def _setup(tmp_path: Path, policy: dict) -> str:
+def _setup(tmp_path: Path, policy: dict, filename: str = "g1_weld_approach_v21.pt") -> str:
     (tmp_path / "cybernetic-behavior-ci.yaml").write_text(CONFIG)
     (tmp_path / "policies").mkdir()
-    (tmp_path / "policies" / "p.pt").write_text(json.dumps(policy))
+    (tmp_path / "policies" / filename).write_text(json.dumps(policy))
     return str(tmp_path / "cybernetic-behavior-ci.yaml")
+
+
+def _verify(cfg: str, ref: str = "policies/g1_weld_approach_v21.pt"):
+    return CliRunner().invoke(cli, ["verify-task", "--config", cfg, "--policy-ref", ref])
 
 
 def test_verify_task_ok(tmp_path: Path):
     cfg = _setup(tmp_path, _v2())
-    r = CliRunner().invoke(cli, ["verify-task", "--config", cfg, "--policy-ref", "policies/p.pt"])
+    r = _verify(cfg)
     assert r.exit_code == 0, r.output
     assert "task=g1_weld_approach" in r.output and "pins_verified=true" in r.output
 
 
 def test_verify_task_rejects_session_entrypoint(tmp_path: Path):
     cfg = _setup(tmp_path, _v2({"session_entrypoint": "evil"}))
-    r = CliRunner().invoke(cli, ["verify-task", "--config", cfg, "--policy-ref", "policies/p.pt"])
+    r = _verify(cfg)
     assert r.exit_code == 2  # closed schema -> input error
 
 
 def test_verify_task_rejects_unknown_task(tmp_path: Path):
     cfg = _setup(tmp_path, _v2({"task": "no_such_task"}))
-    r = CliRunner().invoke(cli, ["verify-task", "--config", cfg, "--policy-ref", "policies/p.pt"])
+    r = _verify(cfg)
     assert r.exit_code == 2
+
+
+def test_verify_task_rejects_display_filename_spoof(tmp_path: Path):
+    """A manifest whose display_filename does not match its on-disk basename is rejected:
+    reports/comments must name the policy file that was actually graded."""
+    cfg = _setup(tmp_path, _v2(), filename="p.pt")
+    r = _verify(cfg, ref="policies/p.pt")
+    assert r.exit_code == 2
+    assert "spoofing guard" in r.output
 
 
 def test_candidate_copy_pin_enforcement(tmp_path: Path):
