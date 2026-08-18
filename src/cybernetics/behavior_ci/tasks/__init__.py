@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 import yaml
 
+from ..domain import accepts_domain_kwarg
 from ..schemas import ConfigError, ContractError
 
 TASKS_PACKAGE = "cybernetics.behavior_ci.tasks"
@@ -84,6 +85,11 @@ class Task:
     _plan: Callable[[dict, dict], dict] = field(repr=False, default=None)
     _measure: Callable[[dict, dict], dict] = field(repr=False, default=None)
     _build_observation: Callable[[dict], dict] = field(repr=False, default=None)
+    # Domain-parameter sweep declared by the pack (see :mod:`cybernetics.behavior_ci.domain`).
+    # Empty == neutral: one trial per scenario, exactly as before sweeps existed.
+    domain_sweep: List[Dict[str, Any]] = field(default_factory=list)
+    supports_domain: bool = False
+    _apply_domain: Optional[Callable[[dict, dict], dict]] = field(repr=False, default=None)
 
     # -- the action/measurement contract (pure) --------------------------------------- #
     def build_observation(self, scenario: Dict[str, Any]) -> Dict[str, Any]:
@@ -92,8 +98,35 @@ class Task:
     def plan(self, checkpoint: Dict[str, Any], observation: Dict[str, Any]) -> Dict[str, Any]:
         return self._plan(checkpoint, observation)
 
-    def measure(self, trajectory: Dict[str, Any], observation: Dict[str, Any]) -> Dict[str, Any]:
+    def measure(
+        self,
+        trajectory: Dict[str, Any],
+        observation: Dict[str, Any],
+        domain: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Measure the trajectory against the TRUTH observation.
+
+        A pack whose ``measure`` declares a ``domain`` parameter receives the (normalized)
+        domain dict so execution-side knobs like ``speed_scale``/``latency_s`` can bite; one
+        written as ``measure(trajectory, observation)`` is called with two arguments exactly
+        as before. Detection is by signature, so no pack has to be re-authored.
+        """
+        if domain is not None and accepts_domain_kwarg(self._measure):
+            return self._measure(trajectory, observation, domain=domain)
         return self._measure(trajectory, observation)
+
+    def apply_domain(
+        self, observation: Dict[str, Any], domain: Optional[Dict[str, Any]]
+    ) -> Dict[str, Any]:
+        """The perturbed view of ``observation`` the POLICY sees under ``domain``.
+
+        Returns the truth observation unchanged unless the pack opted in with
+        ``supports_domain``. Never used for measurement -- that is the asymmetry that makes a
+        domain sweep an honest test rather than a self-consistent one.
+        """
+        if domain is None or not self.supports_domain or self._apply_domain is None:
+            return observation
+        return self._apply_domain(observation, domain)
 
 
 def _pack_resource(task_id: str):

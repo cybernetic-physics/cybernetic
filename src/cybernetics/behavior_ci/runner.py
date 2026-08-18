@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional
 from ..lib.credentials import resolve_api_key, resolve_base_url
 from . import artifacts as artifacts_mod
 from .backends.base import select_backend
+from .domain import resolve_domain_sweep
 from .evaluator import aggregate, evaluate_trial
 from .schemas import (
     BehaviorCiConfig,
@@ -110,21 +111,45 @@ class BehaviorCiRunner:
         policy = backend.load(manifest)
         adapter = self._build_adapter(keep_session=keep_session, task=task)
 
+        # Domain sweep: [None] (one neutral trial per scenario, the pre-sweep behavior) unless
+        # the task pack declares settings, in which case trials = scenarios x settings.
+        domains = resolve_domain_sweep(task)
+        trial_plan = [
+            (scenario_index, scenario, domain)
+            for scenario_index, scenario in enumerate(trial_scenarios)
+            for domain in domains
+        ]
+
         with adapter:
             adapter.prepare(scene)
             trials: List[TrialResult] = []
             # Per-run (action, observation) so the hosted adapter can re-arm the weld-approach
             # motion and film it MOVING during capture (rather than a settled still).
             replay_inputs: Dict[int, Dict[str, Any]] = {}
-            for run, scenario in enumerate(trial_scenarios):
+            for run, (scenario_index, scenario, domain) in enumerate(trial_plan):
+                domain_dict = domain.as_dict() if domain is not None else None
                 if task is not None:
+                    # TRUTH observation: what the environment knows and measures against.
                     observation = task.build_observation(scenario)
-                    action = task.plan(policy.controller, observation)
+                    # The policy plans against the (possibly perturbed) view instead -- a
+                    # policy with no safety margin fails on its own mis-estimate, which is
+                    # exactly what happens on hardware.
+                    policy_observation = task.apply_domain(observation, domain_dict)
+                    action = task.plan(policy.controller, policy_observation)
                     replay_inputs[run] = {"action": action, "observation": observation}
-                    obs = adapter.run_action_trial(action, run, observation, scenario)
+                    obs = adapter.run_action_trial(
+                        action, run, observation, scenario, domain=domain_dict
+                    )
                 else:
                     obs = adapter.run_trial(policy, run, scenario)
-                trials.append(evaluate_trial(obs, spec))
+                trials.append(
+                    evaluate_trial(
+                        obs,
+                        spec,
+                        scenario=scenario_index,
+                        domain=(domain.id if domain is not None else None),
+                    )
+                )
 
             status, summary, metrics, failures, checks = aggregate(trials, spec)
             failed_run = next((t.run for t in trials if not t.passed), None)

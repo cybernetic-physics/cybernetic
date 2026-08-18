@@ -20,6 +20,7 @@ part of the core ``import cybernetics`` surface and pulls no heavy dependencies.
 """
 
 from .backends import LoadedPolicy, PolicyBackend, ScriptedPolicyBackend, select_backend
+from .domain import DomainSetting
 from .runner import BehaviorCiRunner
 from .schemas import (
     BehaviorCiConfig,
@@ -40,9 +41,24 @@ from .simulators import (
     SceneSpec,
     SimulatorAdapter,
 )
+from .suite_runner import SuiteRunner
+from .suites import (
+    Baseline,
+    BehaviorOutcome,
+    BehaviorSpec,
+    SuiteConfig,
+    SuiteResult,
+)
 
 __all__ = [
     "BehaviorCiRunner",
+    "SuiteRunner",
+    "SuiteConfig",
+    "SuiteResult",
+    "BehaviorSpec",
+    "BehaviorOutcome",
+    "Baseline",
+    "DomainSetting",
     "BehaviorCiConfig",
     "BehaviorCiResult",
     "PolicyManifest",

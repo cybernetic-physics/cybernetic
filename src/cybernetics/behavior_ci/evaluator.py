@@ -8,7 +8,7 @@ unit under the golden v18-fails / v19-passes contract test.
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .schemas import OPS, CheckResult, EvalSpec, Event, TrialObservation, TrialResult
 
@@ -22,8 +22,18 @@ _CHECK_FAILURE_CODES = {
 }
 
 
-def evaluate_trial(obs: TrialObservation, spec: EvalSpec) -> TrialResult:
-    """Apply every check in ``spec`` to one trial's metrics."""
+def evaluate_trial(
+    obs: TrialObservation,
+    spec: EvalSpec,
+    scenario: Optional[int] = None,
+    domain: Optional[str] = None,
+) -> TrialResult:
+    """Apply every check in ``spec`` to one trial's metrics.
+
+    ``scenario``/``domain`` are pure provenance (which scenario index, under which domain
+    setting) and never influence a check; they default to None so callers predating domain
+    sweeps evaluate exactly as before.
+    """
 
     checks: Dict[str, CheckResult] = {}
     all_required_passed = True
@@ -71,6 +81,8 @@ def evaluate_trial(obs: TrialObservation, spec: EvalSpec) -> TrialResult:
         metrics=dict(obs.metrics),
         events=events,
         trajectory_id=obs.trajectory_id,
+        scenario=scenario,
+        domain=domain,
     )
 
 
@@ -89,7 +101,17 @@ def aggregate(
     failures: List[Dict[str, Any]] = []
     for t in trials:
         for ev in t.events:
-            failures.append({"run": ev.run, "code": ev.code, "message": ev.message})
+            # Name the scenario AND the domain: under a sweep, "run 11 collided" is not
+            # actionable, "scenario 3 under domain 'obs_noise_2cm' collided" is.
+            failures.append(
+                {
+                    "run": ev.run,
+                    "scenario": t.scenario,
+                    "domain": t.domain,
+                    "code": ev.code,
+                    "message": ev.message,
+                }
+            )
 
     # Aggregate check pass: a check is green overall iff it passed in every trial.
     check_pass: Dict[str, bool] = {}

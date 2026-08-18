@@ -323,12 +323,16 @@ class IsaacSessionAdapter:
         run: int,
         observation: Dict[str, Any],
         scenario: Dict[str, Any],
+        domain: Optional[Dict[str, Any]] = None,
     ) -> TrialObservation:
         """Pinned-task path: the verdict is the task's PURE measure() of the emitted trajectory
         (identical to the offline fixture, so the two cannot drift), computed here without a
         per-trial Isaac round-trip. The hosted session is used only to render the replay video
-        (see ``capture_replays``)."""
-        metrics = self.task.measure(action, observation)
+        (see ``capture_replays``).
+
+        ``observation`` is the TRUTH observation even under a domain sweep; ``domain`` reaches
+        only packs whose ``measure`` declares it."""
+        metrics = self.task.measure(action, observation, domain)
         return TrialObservation(
             run=run,
             metrics={k: v for k, v in metrics.items()},
