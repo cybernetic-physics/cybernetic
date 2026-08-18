@@ -7,6 +7,8 @@ Exit codes (consumed by the GitHub Action to turn the check red/green):
     2  invalid input/config
     3  hosted infrastructure/session failure
     4  artifact/report contract failure
+    6  suite only: everything passed, but a behavior got worse than the baseline
+       (``suite run --fail-on-regression``)
 """
 
 from __future__ import annotations
@@ -21,6 +23,9 @@ EXIT_BEHAVIOR_FAIL = 1
 EXIT_INPUT = 2
 EXIT_INFRA = 3
 EXIT_CONTRACT = 4
+# 5 is intentionally unused (reserved); a regression is distinct from a failure -- the suite
+# is green against its own checks yet worse than the last known-good run.
+EXIT_REGRESSION = 6
 
 
 @click.group()
@@ -97,6 +102,142 @@ def run(
     for f in result.failures:
         click.echo(f"  - run {f['run']} {f['code']}: {f['message']}")
     sys.exit(EXIT_OK if result.passed else EXIT_BEHAVIOR_FAIL)
+
+
+@cli.group("suite")
+def suite() -> None:
+    """Run a suite of behaviors as one regression pipeline (every commit / nightly)."""
+
+
+@suite.command("run")
+@click.option(
+    "--suite",
+    "suite_path",
+    required=True,
+    type=click.Path(exists=True),
+    help="Path to a behavior-ci-suite/v1 YAML file.",
+)
+@click.option("--config", "config_path", required=True, type=click.Path(exists=True))
+@click.option(
+    "--out",
+    "out_dir",
+    default="artifacts/suite",
+    show_default=True,
+    help="Aggregate artifact dir; each behavior's bundle lands in <out>/behaviors/<id>/.",
+)
+@click.option(
+    "--subsystem",
+    default=None,
+    help="Only run behaviors of this subsystem (manipulation, locomotion, perception).",
+)
+@click.option(
+    "--behavior",
+    "behavior_ids",
+    multiple=True,
+    help="Only run this behavior id; repeatable.",
+)
+@click.option(
+    "--baseline",
+    "baseline_path",
+    default=None,
+    type=click.Path(exists=True),
+    help="behavior-ci-baseline/v1 file to compare this run against.",
+)
+@click.option(
+    "--fail-on-regression",
+    is_flag=True,
+    help="Exit 6 when every behavior passes but one regressed against the baseline.",
+)
+@click.option("--commit", default=None, help="Commit SHA to record (default: git HEAD).")
+def suite_run(
+    suite_path: str,
+    config_path: str,
+    out_dir: str,
+    subsystem: str | None,
+    behavior_ids: tuple[str, ...],
+    baseline_path: str | None,
+    fail_on_regression: bool,
+    commit: str | None,
+) -> None:
+    """Run the selected behaviors and write the behavior-ci-suite-result/v1 artifacts."""
+
+    from cybernetics.behavior_ci.schemas import ConfigError, ContractError
+    from cybernetics.behavior_ci.simulators.isaac_session import IsaacSessionError
+    from cybernetics.behavior_ci.suite_runner import SuiteRunner
+    from cybernetics.behavior_ci.suites import Baseline
+
+    try:
+        runner = SuiteRunner.from_paths(suite_path, config_path)
+        baseline = Baseline.from_file(baseline_path) if baseline_path else None
+        result = runner.run(
+            out_dir=out_dir,
+            subsystem=subsystem,
+            behavior_ids=behavior_ids,
+            baseline=baseline,
+            commit=commit,
+        )
+    except ConfigError as exc:
+        click.echo(f"config error: {exc}", err=True)
+        sys.exit(EXIT_INPUT)
+    except IsaacSessionError as exc:
+        click.echo(f"infrastructure error: {exc}", err=True)
+        sys.exit(EXIT_INFRA)
+    except ContractError as exc:
+        click.echo(f"artifact contract error: {exc}", err=True)
+        sys.exit(EXIT_CONTRACT)
+
+    for behavior in result.behaviors:
+        mark = "PASS" if behavior.passed else "FAIL"
+        click.echo(
+            f"[{mark}] {behavior.id} ({behavior.subsystem}) "
+            f"{behavior.trials_passed}/{behavior.trials_total} trials — {behavior.goal}"
+        )
+    s = result.summary
+    click.echo(
+        f"[{'PASS' if result.passed else 'FAIL'}] suite {s['passed']}/{s['total']} behaviors "
+        f"passed (grading={result.grading}, simulator={result.simulator})"
+    )
+    for regression in result.regressions:
+        click.echo(
+            f"  ! regression ({regression['kind']}) {regression['behavior']}: "
+            f"{regression['message']}"
+        )
+
+    if not result.passed:
+        sys.exit(EXIT_BEHAVIOR_FAIL)
+    if result.regressions and fail_on_regression:
+        sys.exit(EXIT_REGRESSION)
+    sys.exit(EXIT_OK)
+
+
+@suite.command("baseline")
+@click.option(
+    "--result",
+    "result_path",
+    required=True,
+    type=click.Path(exists=True),
+    help="A suite-result.json produced by 'behavior-ci suite run'.",
+)
+@click.option("--out", "out_path", required=True, help="Baseline JSON file to write.")
+def suite_baseline(result_path: str, out_path: str) -> None:
+    """Freeze a suite result into a committable behavior-ci-baseline/v1 file.
+
+    Written with sorted keys and a trailing newline, and with a provenance NOTE rather than a
+    timestamp, so regenerating an unchanged baseline produces no diff.
+    """
+
+    from cybernetics.behavior_ci.schemas import ConfigError
+    from cybernetics.behavior_ci.suite_runner import load_suite_result
+    from cybernetics.behavior_ci.suites import baseline_from_result, write_baseline
+
+    try:
+        result = load_suite_result(result_path)
+        baseline = baseline_from_result(result)
+        written = write_baseline(baseline, out_path)
+    except ConfigError as exc:
+        click.echo(f"input error: {exc}", err=True)
+        sys.exit(EXIT_INPUT)
+    click.echo(f"wrote {written}: {len(baseline.behaviors)} behaviors at commit {baseline.commit}")
 
 
 @cli.command("verify-task")
