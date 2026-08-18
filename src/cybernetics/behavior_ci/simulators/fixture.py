@@ -73,14 +73,19 @@ class FixtureSimulatorAdapter:
         run: int,
         observation: Dict[str, Any],
         scenario: Dict[str, Any],
+        domain: Optional[Dict[str, Any]] = None,
     ) -> TrialObservation:
         """Pinned-task path: the policy emitted ``action`` (a trajectory); the task's pure,
         independent ``measure`` derives the metrics from the geometry. No policy-supplied
         number is read as ground truth, and the same ``measure`` runs in the hosted grader,
-        so the offline and hosted verdicts cannot drift."""
+        so the offline and hosted verdicts cannot drift.
+
+        ``observation`` is always the TRUTH observation even when the policy planned against
+        a domain-perturbed view; ``domain`` (None outside a sweep) only reaches packs whose
+        ``measure`` asked for it."""
         if self.task is None:  # pragma: no cover - guarded by the runner
             raise ConfigError("run_action_trial requires a pinned task")
-        metrics = self.task.measure(action, observation)
+        metrics = self.task.measure(action, observation, domain)
         return TrialObservation(
             run=run,
             metrics={k: v for k, v in metrics.items()},

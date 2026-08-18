@@ -66,6 +66,11 @@ def _project(task, task_id, grader_source, lock):
         _plan=task.plan,
         _measure=task.measure,
         _build_observation=task.build_observation,
+        # Domain sweep (optional). Projected verbatim; it is validated when the runner
+        # resolves it, so a malformed sweep names the task in a ConfigError.
+        domain_sweep=list(getattr(task, "domain_sweep", None) or []),
+        supports_domain=bool(getattr(task, "supports_domain", False)),
+        _apply_domain=getattr(task, "apply_domain", None),
     )
 
 

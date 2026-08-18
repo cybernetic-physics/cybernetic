@@ -55,6 +55,26 @@ class Task(ABC):
     # Bound by @register_task; never set by hand.
     task_id: str = ""
 
+    # -- domain-parameter sweep (optional) ------------------------------------------ #
+    # Declare ``domain_sweep`` to grade every scenario once per domain setting -- "does this
+    # still work when the world moves?". Each entry is a closed dict:
+    #     {"id": str, "obs_noise_cm": float, "speed_scale": float, "latency_s": float}
+    # with everything but ``id`` optional (absent == neutral). A task that declares nothing
+    # runs exactly the trials it ran before: one per scenario, no domain.
+    domain_sweep: List[Dict[str, Any]] = []
+    # Set True to opt into perturbing what the POLICY observes (see ``apply_domain``).
+    supports_domain: bool = False
+
+    def apply_domain(self, observation: Observation, domain: Dict[str, Any]) -> Observation:
+        """Return the observation the POLICY sees under ``domain`` (default: unperturbed).
+
+        Override this to model perception error -- e.g. shift the observed obstacle by
+        ``domain["obs_noise_cm"]``. MEASUREMENT always uses the TRUTH observation, never this
+        one, so a policy is graded on what actually happened rather than on its own
+        mis-estimate; a policy with no safety margin therefore fails under observation noise.
+        """
+        return observation
+
     @abstractmethod
     def scenarios(self) -> Tuple[List[Scenario], List[Scenario]]:
         """Return ``(visible, held_out)``.
@@ -74,7 +94,13 @@ class Task(ABC):
 
     @abstractmethod
     def measure(self, trajectory: Trajectory, observation: Observation) -> Metrics:
-        """Independently measure outcomes from the emitted trajectory. PURE; authored ONCE."""
+        """Independently measure outcomes from the emitted trajectory. PURE; authored ONCE.
+
+        May optionally be authored as ``measure(self, trajectory, observation, domain=None)``
+        to model execution-side domain parameters (``speed_scale``, ``latency_s``). The SDK
+        detects the extra parameter by signature, so this two-argument form keeps working
+        unchanged and is never handed a domain it did not ask for.
+        """
 
     @abstractmethod
     def checks(self) -> Dict[str, Check]:

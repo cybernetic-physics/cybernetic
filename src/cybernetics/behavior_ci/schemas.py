@@ -430,6 +430,12 @@ class TrialResult:
     metrics: Dict[str, float]
     events: List[Event] = field(default_factory=list)
     trajectory_id: str = ""
+    # Provenance of THIS trial within the sweep: which scenario, under which domain setting.
+    # ``run`` stays the flat trial index (replay clips and events key off it); with a domain
+    # sweep several runs share one scenario, so a failure must name both to be actionable.
+    # ``domain`` is None when the task declares no sweep (the pre-sweep, neutral world).
+    scenario: Optional[int] = None
+    domain: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -439,6 +445,8 @@ class TrialResult:
             "metrics": self.metrics,
             "events": [e.to_dict() for e in self.events],
             "trajectory_id": self.trajectory_id,
+            "scenario": self.scenario,
+            "domain": self.domain,
         }
 
 
